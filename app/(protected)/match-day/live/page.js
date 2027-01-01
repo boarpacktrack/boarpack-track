@@ -152,11 +152,33 @@ function LiveMatch({ matchId, clubId, teamId }) {
   const [awards, setAwards] = useState(null)
   const [report, setReport] = useState(null)
   const [matchReport, setMatchReport] = useState(null)
-
+const [clubLogoUrl, setClubLogoUrl] = useState(null)
+const [oppositionBadgeUrl, setOppositionBadgeUrl] = useState(null)
   const busyRef = useRef(false)
   const sequence = useRef(0)
   const requests = useRef(new Map())
+const fixtureBadgePath = snapshot?.match?.opposition_badge_path
 
+useEffect(() => {
+  let active = true
+  setOppositionBadgeUrl(null)
+
+  if (supabase && fixtureBadgePath) {
+    supabase.storage
+      .from("fixture-badges")
+      .createSignedUrl(fixtureBadgePath, 7200)
+      .then(({ data, error }) => {
+        if (active) {
+          setOppositionBadgeUrl(error ? null : data?.signedUrl || null)
+        }
+      })
+      .catch(() => {
+        if (active) setOppositionBadgeUrl(null)
+      })
+  }
+
+  return () => { active = false }
+}, [fixtureBadgePath, supabase])
   const loadMatch = useCallback(async () => {
     const seq = ++sequence.current
 
@@ -169,6 +191,7 @@ function LiveMatch({ matchId, clubId, teamId }) {
         .from("Matches")
         .select(`
           id, club_id, team_id, Opponent, Venue, Match_date, Notes,
+opposition_badge_path,
           status, starting_team_size, Matchday_squad,
           Salem_live_score, Opposition_live_score,
           Salem_score, Opponent_score,
@@ -210,7 +233,7 @@ captain, vice_captain, forwards_captain,
 
         supabase
           .from("clubs")
-          .select("Name")
+          .select("Name, logo_url")
           .eq("id", match.club_id)
           .maybeSingle(),
 
@@ -274,7 +297,7 @@ captain, vice_captain, forwards_captain,
       }
 
       if (seq !== sequence.current) return false
-
+setClubLogoUrl(clubResult.data?.logo_url || null)
       setSnapshot({
         match,
         players,
@@ -612,27 +635,69 @@ captain, vice_captain, forwards_captain,
     >
       ▶ START MATCH
     </button>
+    {starters.length !== match.starting_team_size && (
+  <p style={{ color: "#facc15", marginTop: "12px" }}>
+    Starting lineup: {starters.length}/{match.starting_team_size}.
+    Complete your starting lineup before starting the match.
+  </p>
+)}
   </div>
 )}
-            <div className="stats">
-              <div className="stat">
-                <b>
-                  {completed
-                    ? match.Salem_score ?? match.Salem_live_score ?? 0
-                    : match.Salem_live_score ?? 0}
-                </b>
-                {clubName}
-              </div>
+            
+              <div className="stats" style={{
+  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+  gap: "12px"
+}}>
+  {[
+    {
+      name: clubName,
+      badge: clubLogoUrl,
+      score: completed
+        ? match.Salem_score ?? match.Salem_live_score ?? 0
+        : match.Salem_live_score ?? 0
+    },
+    {
+      name: match.Opponent || "Opposition",
+      badge: oppositionBadgeUrl,
+      score: completed
+        ? match.Opponent_score ?? match.Opposition_live_score ?? 0
+        : match.Opposition_live_score ?? 0
+    }
+  ].map((side, index) => (
+    <div key={index} className="stat" style={{
+      display: "grid",
+      justifyItems: "center",
+      gap: "8px",
+      padding: "20px 10px",
+      minWidth: 0
+    }}>
+      {side.badge ? (
+        <img
+          src={side.badge}
+          alt=""
+          style={{
+            width: "80px",
+            height: "80px",
+            objectFit: "contain"
+          }}
+        />
+      ) : (
+        <span style={{ fontSize: "48px" }}>🏉</span>
+      )}
 
-              <div className="stat">
-                <b>
-                  {completed
-                    ? match.Opponent_score ?? match.Opposition_live_score ?? 0
-                    : match.Opposition_live_score ?? 0}
-                </b>
-                {match.Opponent || "Opposition"}
-              </div>
-            </div>
+      <strong style={{ overflowWrap: "anywhere" }}>
+        {side.name}
+      </strong>
+
+      <b style={{
+        fontSize: "clamp(36px, 6vw, 64px)",
+        color: "#facc15"
+      }}>
+        {side.score}
+      </b>
+    </div>
+  ))}
+</div>
 
             <p>Status: <strong>{match.status}</strong></p>
 

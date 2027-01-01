@@ -454,13 +454,20 @@ export default function SquadDashboardPage() {
                 {dashboardItems.map((item) => (
                   <article
   key={item.title}
-  onClick={() => {
-    if (item.title === "Players") {
-      window.location.href = `/players?club_id=${squad.club_id}&team_id=${squadId}`;
-    }
-  }}
-  style={{
-    cursor: item.title === "Players" ? "pointer" : "default",
+ onClick={() => {
+  const query = `club_id=${squad.club_id}&team_id=${squadId}`;
+
+  if (item.title === "Players") {
+    window.location.href = `/players?${query}`;
+  }
+
+  if (item.title === "Matches") {
+    window.location.href = `/match-day?${query}`;
+  }
+}}
+style={{
+  cursor: ["Players", "Matches"].includes(item.title)
+    ? "pointer" : "default",
                       background: "#111827",
                       border: "1px solid #38445a",
                       borderRadius: "14px",

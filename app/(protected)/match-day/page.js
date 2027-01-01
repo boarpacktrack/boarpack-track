@@ -1,6 +1,7 @@
 import { Header, FooterNav } from "@/app/components";
 import { createSupabaseServer } from "@/lib/supabaseServer";
 import { redirect } from "next/navigation";
+import CreateFixtureForm from "./CreateFixtureForm";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function MatchDayPage({ searchParams }) {
   const requestedMatchId = params?.match_id;
 
   let team = null;
+let canCreateFixture = false;
   let fixtures = [];
   let match = null;
   let errorMessage = "";
@@ -40,6 +42,15 @@ export default async function MatchDayPage({ searchParams }) {
     } else {
       team = teamData;
 
+const { data: permission, error: permissionError } =
+  await supabase.rpc("can_manage_matchday", {
+    p_club_id: clubId,
+    p_team_id: teamId
+  });
+
+canCreateFixture =
+  !permissionError && permission === true;
+
       const { data, error } = await supabase
         .from("Matches")
         .select(`
@@ -56,7 +67,11 @@ export default async function MatchDayPage({ searchParams }) {
           Salem_score,
           Opponent_score,
           Salem_live_score,
-          Opposition_live_score
+          Opposition_live_score,
+kickoff_time,
+home_away,
+Competition,
+opposition_badge_path
         `)
         .eq("club_id", clubId)
         .eq("team_id", teamId)
@@ -105,7 +120,28 @@ export default async function MatchDayPage({ searchParams }) {
     }).toString()}`;
   }
 
-  const squadQuery = match ? fixtureQuery(match.id) : "";
+ const squadQuery = match ? fixtureQuery(match.id) : "";
+
+let club = null;
+let oppositionBadgeUrl = null;
+
+if (team) {
+  const { data } = await supabase
+    .from("clubs")
+    .select("Name, logo_url")
+    .eq("id", team.club_id)
+    .maybeSingle();
+
+  club = data;
+}
+
+if (match?.opposition_badge_path) {
+  const { data } = await supabase.storage
+    .from("fixture-badges")
+    .createSignedUrl(match.opposition_badge_path, 3600);
+
+  oppositionBadgeUrl = data?.signedUrl || null;
+}
 
   const selectedCount = Array.isArray(match?.Matchday_squad)
     ? match.Matchday_squad.length
@@ -139,10 +175,70 @@ export default async function MatchDayPage({ searchParams }) {
             <p>No fixtures found.</p>
           ) : (
             <>
-              <h3>{match.Opponent}</h3>
+              <div style={{
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
+  alignItems: "center",
+  gap: "16px",
+  textAlign: "center",
+  padding: "20px 0"
+}}>
+  <div>
+    {club?.logo_url ? (
+      <img
+        src={club.logo_url}
+        alt=""
+        style={{
+          width: "80px",
+          height: "80px",
+          maxWidth: "100%",
+          objectFit: "contain"
+        }}
+      />
+    ) : (
+      <span style={{ fontSize: "48px" }}>🏉</span>
+    )}
+
+    <h3>{club?.Name || "Our Club"}</h3>
+  </div>
+
+  <strong style={{
+    color: "#facc15",
+    fontSize: "24px"
+  }}>
+    VS
+  </strong>
+
+  <div>
+    {oppositionBadgeUrl ? (
+      <img
+        src={oppositionBadgeUrl}
+        alt=""
+        style={{
+          width: "80px",
+          height: "80px",
+          maxWidth: "100%",
+          objectFit: "contain"
+        }}
+      />
+    ) : (
+      <span style={{ fontSize: "48px" }}>🛡️</span>
+    )}
+
+    <h3>{match.Opponent}</h3>
+  </div>
+</div>
 
               <p className="small">
-                {match.Venue} • {match.Match_date}
+                {[
+  match.home_away
+    ? match.home_away.toUpperCase()
+    : null,
+  match.Venue,
+  match.Match_date?.split("-").reverse().join("/"),
+  match.kickoff_time?.slice(0, 5),
+  match.Competition
+].filter(Boolean).join(" • ")}
               </p>
 
               <p style={{
@@ -195,7 +291,15 @@ export default async function MatchDayPage({ searchParams }) {
           )}
         </div>
 
-        {match && !errorMessage && (
+       {team && canCreateFixture && (
+  <CreateFixtureForm
+    clubId={clubId}
+    teamId={teamId}
+    defaultOpen={!match}
+  />
+)}
+
+{match && !errorMessage && (
           <>
             {match.status === "scheduled" && (
               <a
