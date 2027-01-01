@@ -116,7 +116,7 @@ function FixturePicker({ clubId, teamId }) {
             <h3>{match.Opponent || "Fixture"}</h3>
 
             <p>
-              {match.Match_date || "Date not set"} · {match.status}
+              {match.Match_date?.split("-").reverse().join("/") || "Date not set"} · {match.status}
             </p>
 
             <Link
@@ -603,7 +603,7 @@ setClubLogoUrl(clubResult.data?.logo_url || null)
         <section className="grid">
           <div className="panel wide">
             <h2>Live Matchday</h2>
-            <p>{teamName} · {match.Match_date}</p>
+            <p>{teamName} · {match.Match_date?.split("-").reverse().join("/")}</p>
 
             {!ENABLE_WRITES && (
               <p style={{ color: "#facc15" }}>

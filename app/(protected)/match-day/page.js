@@ -391,7 +391,7 @@ if (match?.opposition_badge_path) {
                   <strong>{fixture.Opponent}</strong>
 
                   <p>
-                    {fixture.Match_date} • {fixture.Venue}
+                  {fixture.Match_date?.split("-").reverse().join("/") || "Date not set"} • {fixture.Venue}
                   </p>
 
                   <p style={{

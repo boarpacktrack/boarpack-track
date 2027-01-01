@@ -124,7 +124,7 @@ export default async function TeamSelectionPage({ searchParams }) {
             <h3>🏉 {match.Opponent}</h3>
 
             <p>
-              {match.Venue} • {match.Match_date}
+              {match.Venue} • {match.Match_date?.split("-").reverse().join("/") || "Date not set"}
             </p>
 
             <p className="small">
