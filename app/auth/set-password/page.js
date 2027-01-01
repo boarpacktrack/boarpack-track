@@ -21,103 +21,67 @@ export default function SetPasswordPage() {
     let mounted = true;
 
     async function prepareInvitationSession() {
-      setCheckingInvite(true);
-      setErrorMessage("");
+  setCheckingInvite(true);
+  setErrorMessage("");
 
-      try {
-        const currentUrl = new URL(window.location.href);
-        const authCode = currentUrl.searchParams.get("code");
+  try {
+    const currentUrl = new URL(window.location.href);
 
-        /*
-         * Supabase may return an Auth Code when using PKCE.
-         * Exchange it for a session before allowing a password change.
-         */
-        if (authCode) {
-          const { error: exchangeError } =
-            await supabase.auth.exchangeCodeForSession(authCode);
+    const hashParams = new URLSearchParams(
+      currentUrl.hash.substring(1)
+    );
 
-          if (exchangeError) {
-            throw exchangeError;
-          }
+    const linkError =
+      currentUrl.searchParams.get("error") ||
+      hashParams.get("error") ||
+      currentUrl.searchParams.get("error_code") ||
+      hashParams.get("error_code");
 
-          /*
-           * Remove the one-time code from the visible URL after it has
-           * successfully been exchanged.
-           */
-          window.history.replaceState(
-            {},
-            document.title,
-            window.location.pathname
-          );
-        }
-
-        const {
-          data: { session },
-          error: sessionError,
-        } = await supabase.auth.getSession();
-
-        if (sessionError) {
-          throw sessionError;
-        }
-
-        if (!mounted) {
-          return;
-        }
-
-        if (!session?.user) {
-          setInviteValid(false);
-          setErrorMessage(
-            "This invitation link is invalid, has expired, or has already been used."
-          );
-          setCheckingInvite(false);
-          return;
-        }
-
-        setInviteValid(true);
-        setCheckingInvite(false);
-      } catch (error) {
-        console.error("Invitation session error:", error);
-
-        if (!mounted) {
-          return;
-        }
-
-        setInviteValid(false);
-        setCheckingInvite(false);
-        setErrorMessage(
-          error instanceof Error
-            ? error.message
-            : "The invitation link could not be verified."
-        );
-      }
+    if (linkError) {
+      throw new Error(
+        "This link is invalid, expired or has already been used."
+      );
     }
+
+    const response = await fetch("/api/auth/set-password", {
+      method: "GET",
+      cache: "no-store",
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.allowed) {
+      throw new Error(
+        "Your password setup permission is invalid or has expired. Please request a new link."
+      );
+    }
+
+    if (!mounted) {
+      return;
+    }
+
+    setInviteValid(true);
+  } catch (error) {
+    if (!mounted) {
+      return;
+    }
+
+    setInviteValid(false);
+    setErrorMessage(
+      error.message || "Unable to verify your account."
+    );
+  } finally {
+    if (mounted) {
+      setCheckingInvite(false);
+    }
+  }
+}
 
     prepareInvitationSession();
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) {
-        return;
-      }
-
-      if (
-        event === "SIGNED_IN" ||
-        event === "PASSWORD_RECOVERY" ||
-        event === "INITIAL_SESSION"
-      ) {
-        if (session?.user) {
-          setInviteValid(true);
-          setCheckingInvite(false);
-          setErrorMessage("");
-        }
-      }
-    });
-
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
+ return () => {
+  mounted = false;
+};
   }, []);
 
   function validatePassword() {
@@ -175,13 +139,21 @@ export default function SetPasswordPage() {
         );
       }
 
-      const { error: updateError } = await supabase.auth.updateUser({
-        password,
-      });
+      const response = await fetch("/api/auth/set-password", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+  },
+  body: JSON.stringify({ password }),
+});
 
-      if (updateError) {
-        throw updateError;
-      }
+const result = await response.json();
+
+if (!response.ok || !result.success) {
+  throw new Error(
+    result.error || "Unable to save your password."
+  );
+}
 
       setSuccessMessage(
         "Your password has been created successfully. Taking you to the GDPR agreement..."

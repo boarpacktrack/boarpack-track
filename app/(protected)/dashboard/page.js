@@ -45,8 +45,12 @@ const { data: assignmentData, error: assignmentError } = await supabase
   .select(`
     id,
     role,
-    club_id,
+        club_id,
     squad_id,
+    club:clubs!user_assignments_club_id_fkey (
+      id,
+      "Name"
+    ),
     teams (
       id,
       team_name,
@@ -203,6 +207,11 @@ const hasClubAccess = clubAssignments.length > 0;
   ? "Super Admin Command Centre"
   : isParent
   ? "Player Journey"
+  : role === "safeguarding_officer"
+  ? "Safeguarding Dashboard"
+  : role === "team_manager"
+  ? "Team Manager Dashboard"
+  
   : hasCoachAccess
   ? "Coach Dashboard"
   : hasClubAccess
@@ -277,7 +286,9 @@ const hasClubAccess = clubAssignments.length > 0;
           >
             <div style={styles.coachSquadHeader}>
               <div>
-                <p style={styles.cardEyebrow}>BRADFORD SALEM</p>
+                <p style={styles.cardEyebrow}>
+  {assignment.club?.Name?.toUpperCase() || "ASSIGNED SQUAD"}
+</p>
                 <h3 style={styles.coachSquadTitle}>
                   {squadName}
                 </h3>
@@ -296,7 +307,7 @@ const hasClubAccess = clubAssignments.length > 0;
                 type="button"
                 style={styles.coachActionButton}
                 onClick={() =>
-                  router.push(`/players?team=${assignment.squad_id}`)
+                  router.push(`/players?club_id=${assignment.club_id}&team_id=${assignment.squad_id}`)
                 }
               >
                 <span style={styles.coachActionIcon}>👥</span>
@@ -315,7 +326,7 @@ const hasClubAccess = clubAssignments.length > 0;
                 style={styles.coachActionButton}
                 onClick={() =>
                   router.push(
-                    `/team-selection?team=${assignment.squad_id}`
+                    `/team_selection?club_id=${assignment.club_id}&team_id=${assignment.squad_id}`
                   )
                 }
               >
@@ -334,7 +345,7 @@ const hasClubAccess = clubAssignments.length > 0;
                 type="button"
                 style={styles.coachActionButton}
                 onClick={() =>
-                  router.push(`/training?team=${assignment.squad_id}`)
+                  router.push(`/training?club_id=${assignment.club_id}&team_id=${assignment.squad_id}`)
                 }
               >
                 <span style={styles.coachActionIcon}>✅</span>
@@ -352,7 +363,7 @@ const hasClubAccess = clubAssignments.length > 0;
                 type="button"
                 style={styles.coachActionButton}
                 onClick={() =>
-                  router.push(`/match-day?team=${assignment.squad_id}`)
+                  router.push(`/match-day?club_id=${assignment.club_id}&team_id=${assignment.squad_id}`)
                 }
               >
                 <span style={styles.coachActionIcon}>🏉</span>
@@ -370,7 +381,7 @@ const hasClubAccess = clubAssignments.length > 0;
                 type="button"
                 style={styles.coachActionButton}
                 onClick={() =>
-                  router.push(`/players?team=${assignment.squad_id}`)
+                  router.push(`/players?club_id=${assignment.club_id}&team_id=${assignment.squad_id}`)
                 }
               >
                 <span style={styles.coachActionIcon}>📈</span>
@@ -388,7 +399,7 @@ const hasClubAccess = clubAssignments.length > 0;
                 type="button"
                 style={styles.coachActionButton}
                 onClick={() =>
-                  router.push(`/reports?team=${assignment.squad_id}`)
+                  router.push(`/reports?club_id=${assignment.club_id}&team_id=${assignment.squad_id}`)
                 }
               >
                 <span style={styles.coachActionIcon}>📊</span>
@@ -408,9 +419,32 @@ const hasClubAccess = clubAssignments.length > 0;
     </div>
   </section>
 ) : (
-  <section style={styles.notice}>
-    Your club dashboard will display the tools allowed for your role.
-  </section>
+  <>
+  {role === "safeguarding_officer" &&
+  profile?.club_id &&
+  clubAssignments.some(
+    (assignment) =>
+      assignment.role === "safeguarding_officer" &&
+      String(assignment.club_id) === String(profile.club_id)
+  ) ? (
+    <section style={styles.grid}>
+      <DashboardCard
+        icon="🛡️"
+        title="Club Welfare Archive"
+        description="View and print confidential injury and welfare reports."
+        onClick={() =>
+          router.push(
+            `/match-day/welfare?club_id=${profile.club_id}`
+          )
+        }
+      />
+    </section>
+  ) : (
+    <section style={styles.notice}>
+      Your club dashboard will display the tools allowed for your role.
+    </section>
+  )}
+</>
 )}
       </section>
     </main>
@@ -594,7 +628,7 @@ function SuperAdminDashboard({ router }) {
           icon="📋"
           title="View All Squads"
           description="Review squads across every registered club."
-          onClick={() => router.push("/admin")}
+         onClick={() => router.push("/admin/teams")}
         />
 
         <DashboardCard

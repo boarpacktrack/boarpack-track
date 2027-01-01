@@ -1,31 +1,18 @@
-"use client"
 
-import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
-import { supabase } from "@/lib/supabase"
+import { redirect } from "next/navigation";
+import { createSupabaseServer } from "@/lib/supabaseServer";
 
-export default function ProtectedLayout({ children }) {
-  const router = useRouter()
-  const [loading, setLoading] = useState(true)
+export default async function ProtectedLayout({ children }) {
+  const supabase = await createSupabaseServer();
 
-  useEffect(() => {
-    async function checkUser() {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession()
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
 
-      if (!session) {
-        router.push("/login")
-        return
-      }
+  if (error || !user) {
+    redirect("/login");
+  }
 
-      setLoading(false)
-    }
-
-    checkUser()
-  }, [router])
-
-  if (loading) return <p>Loading...</p>
-
-  return children
+  return children;
 }

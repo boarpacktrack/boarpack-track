@@ -1,15 +1,13 @@
-'use client'
-import RugbyPitch from "@/app/components/RugbyPitch"
-import { useState } from 'react'
-import { supabase } from "@/lib/supabase"
-export default function TeamSelector({ players, savedSquad = [], savedCaptain = "", savedViceCaptain = "", savedForwardsCaptain = "" }) {
-  const [selected, setSelected] = useState(savedSquad)
-  const [captain, setCaptain] = useState(savedCaptain)
-const [viceCaptain, setViceCaptain] = useState(savedViceCaptain)
-const [forwardsCaptain, setForwardsCaptain] = useState(savedForwardsCaptain)
-const selectedPlayers = players.filter(p => selected.includes(p.id))
-const startingXV = selected.slice(0, 15)
-  const positions = [
+"use client";
+
+import RugbyPitch from "@/app/components/RugbyPitch";
+import { useState, useRef } from "react";
+import { supabase } from "@/lib/supabase";
+
+const MAX_SQUAD_SIZE = 30;
+const TEAM_SIZES = [7, 9, 10, 12, 13, 15];
+
+const POSITIONS = [
   "Loosehead Prop",
   "Hooker",
   "Tighthead Prop",
@@ -25,248 +23,492 @@ const startingXV = selected.slice(0, 15)
   "Outside Centre",
   "Right Wing",
   "Full Back"
-]
-const bench = selected.slice(15, 23)
-  function togglePlayer(id) {
-    setSelected((current) => {
-  if (current.includes(id)) {
-    return current.filter((playerId) => playerId !== id)
-  }
+];
 
-  if (current.length >= 23) {
-    alert('Maximum squad size is 23 players.')
-    return current
-  }
+const statStyle = {
+  background: "#163d75",
+  padding: "12px 8px",
+  borderRadius: "12px",
+  textAlign: "center"
+};
 
-  return [...current, id]
-})
-  }
-  function changeStartingPlayer(index, playerId) {
-  setSelected((current) => {
-    const next = [...current]
-    const existingIndex = next.indexOf(playerId)
-    const oldPlayer = next[index]
-
-    if (!playerId) {
-      next.splice(index, 1)
-      return next
-    }
-
-    next[index] = playerId
-
-    if (existingIndex !== -1 && existingIndex !== index) {
-      if (oldPlayer) {
-        next[existingIndex] = oldPlayer
-      } else {
-        next.splice(existingIndex, 1)
-      }
-    }
-
-    return next
-  })
-  }
-async function saveSquad() {
-  const { error } = await supabase
-    .from('Matches')
-    .update({
-  Matchday_squad: selected,
-  Captain: captain || null,
-  Vice_captain: viceCaptain || null,
-  Forwards_captain: forwardsCaptain || null
-})
-    .eq('id', 1)
-
-  if (error) {
-    alert('Error saving squad')
-    return
-  }
-const matchPlayerRows = selected.map((playerId, index) => ({
-  match_id: 1,
-  player_id: playerId,
-  selected: true,
-  started: index < 15,
-  played: true,
-  position: index < 15 ? positions[index] : 'Replacement'
-}))
-
-const { error: deleteError } = await supabase
-  .from('match_players')
-  .delete()
-  .eq('match_id', 1)
-
-if (deleteError) {
-  alert(`Error clearing old squad: ${deleteError.message}`)
-  return
-}
-
-const { error: matchPlayersError } = await supabase
-  .from('match_players')
-  .insert(matchPlayerRows)
-
-if (matchPlayersError) {
-  alert(`Error linking players to match: ${matchPlayersError.message}`)
-  return
-}
-  alert('Squad saved')
-}
-  return (
-    <div>
-  <div style={{
-  display: "grid",
-  gridTemplateColumns: "repeat(3, 1fr)",
-  gap: "12px",
-  margin: "20px 0"
-}}>
-
-  <div style={{
-    background: "#163d75",
-    padding: "12px 8px",
-    borderRadius: "12px",
-    textAlign: "center"
-  }}>
-    <div style={{fontSize:"24px",fontWeight:"bold"}}>{selected.length}</div>
-    <div>Selected</div>
-  </div>
-
-  <div style={{
-    background: "#163d75",
-    padding: "12px 8px",
-    borderRadius: "12px",
-    textAlign: "center"
-  }}>
-    <div style={{fontSize:"24px",fontWeight:"bold"}}>{Math.min(selected.length,15)}</div>
-    <div>Starting XV</div>
-  </div>
-
-  <div style={{
-    background: "#163d75",
-    padding: "12px 8 px",
-    borderRadius: "12px",
-    textAlign: "center"
-  }}>
-    <div style={{fontSize:"24px",fontWeight:"bold"}}>{Math.max(selected.length-15,0)}</div>
-    <div>Bench</div>
-  </div>
- <RugbyPitch 
- players={players}
- selected={selected}
- />
-</div>
-<button
-  onClick={saveSquad}
-  style={{
-  marginTop: "10px",
+const goldButton = {
+  display: "inline-block",
+  margin: "10px 0",
   padding: "12px 24px",
   background: "linear-gradient(135deg, #d4a017, #f0c23a)",
-  color: "white",
+  color: "#111827",
   border: "none",
   borderRadius: "10px",
   fontWeight: "bold",
   fontSize: "16px",
   cursor: "pointer",
-  boxShadow: "0 4px 12px rgba(0,0,0,.35)"
-}}
->
-  💾 Save Matchday Squad
-</button>
-<h3>🏉 Leadership Team</h3>
+  textDecoration: "none"
+};
 
-<p><strong>👑 Captain</strong></p>
-<select value={captain} onChange={(e) => setCaptain(e.target.value)}>
-  <option value="">Select Captain</option>
-  {selectedPlayers.map(player => (
-    <option key={player.id} value={player.id}>
-      {player.First_name} {player.Last_name}
-    </option>
-  ))}
-</select>
+export default function TeamSelector({
+  players,
+  matchId,
+  clubId,
+  teamId,
+  canEdit = false,
+  savedTeamSize = 15,
+  savedSquad = [],
+  savedCaptain = "",
+  savedViceCaptain = "",
+  savedForwardsCaptain = ""
+}) {
+  const initialSize = TEAM_SIZES.includes(Number(savedTeamSize))
+    ? Number(savedTeamSize)
+    : 15;
 
-<p><strong>⭐ Vice Captain</strong></p>
-<select value={viceCaptain} onChange={(e) => setViceCaptain(e.target.value)}>
-  <option value="">Select Vice Captain</option>
-  {selectedPlayers.map(player => (
-    <option key={player.id} value={player.id}>
-      {player.First_name} {player.Last_name}
-    </option>
-  ))}
-</select>
+  const validSavedSquad = [...new Set(savedSquad)]
+    .filter(id => players.some(player => player.id === id));
 
-<p><strong>🛡️ Forwards Captain</strong></p>
-<select value={forwardsCaptain} onChange={(e) => setForwardsCaptain(e.target.value)}>
-  <option value="">Select Forwards Captain</option>
-  {selectedPlayers.map(player => (
-    <option key={player.id} value={player.id}>
-      {player.First_name} {player.Last_name}
-    </option>
-  ))}
-</select>
-<h3>Starting XV</h3>
+  const [teamSize, setTeamSize] = useState(initialSize);
+  const [selected, setSelected] = useState(validSavedSquad);
 
-{positions.map((position, index) => {
-  const player = players.find(p => p.id === startingXV[index])
+  const [captain, setCaptain] = useState(
+    validSavedSquad.includes(savedCaptain) ? savedCaptain : ""
+  );
+
+  const [viceCaptain, setViceCaptain] = useState(
+    validSavedSquad.includes(savedViceCaptain) ? savedViceCaptain : ""
+  );
+
+  const [forwardsCaptain, setForwardsCaptain] = useState(
+    validSavedSquad.includes(savedForwardsCaptain)
+      ? savedForwardsCaptain
+      : ""
+  );
+
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [isError, setIsError] = useState(false);
+  const savingRef = useRef(false);
+
+  const [lastSaved, setLastSaved] = useState(
+    JSON.stringify({
+      teamSize: initialSize,
+      selected: savedSquad,
+      captain: savedCaptain,
+      viceCaptain: savedViceCaptain,
+      forwardsCaptain: savedForwardsCaptain
+    })
+  );
+
+  const currentSelection = JSON.stringify({
+    teamSize,
+    selected,
+    captain,
+    viceCaptain,
+    forwardsCaptain
+  });
+
+  const hasUnsavedChanges = currentSelection !== lastSaved;
+
+  const selectedPlayers = selected
+    .map(id => players.find(player => player.id === id))
+    .filter(Boolean);
+
+  const startingPlayers = selected.slice(0, teamSize);
+  const bench = selected.slice(teamSize);
+
+  const lineupReady = startingPlayers.length === teamSize;
+  const disabled = !canEdit || saving;
+
+  const liveUrl = `/match-day/live?${new URLSearchParams({
+    match_id: String(matchId),
+    club_id: String(clubId),
+    team_id: String(teamId)
+  }).toString()}`;
+
+  function togglePlayer(id) {
+    if (disabled) return;
+
+    setMessage("");
+
+    if (selected.includes(id)) {
+      setSelected(current =>
+        current.filter(playerId => playerId !== id)
+      );
+
+      if (captain === id) setCaptain("");
+      if (viceCaptain === id) setViceCaptain("");
+      if (forwardsCaptain === id) setForwardsCaptain("");
+
+      return;
+    }
+
+    if (selected.length >= MAX_SQUAD_SIZE) {
+      alert("Maximum squad size is 30 players.");
+      return;
+    }
+
+    setSelected(current => [...current, id]);
+  }
+
+  function changeStartingPlayer(index, playerId) {
+    if (disabled || !playerId) return;
+
+    setSelected(current => {
+      const next = [...current];
+      const existingIndex = next.indexOf(playerId);
+
+      if (
+        existingIndex === -1 ||
+        index >= next.length ||
+        existingIndex === index
+      ) {
+        return current;
+      }
+
+      const oldPlayer = next[index];
+
+      next[index] = playerId;
+      next[existingIndex] = oldPlayer;
+
+      return next;
+    });
+
+    setMessage("");
+  }
+
+  async function saveSquad() {
+    if (!canEdit || savingRef.current || !matchId) return;
+
+    if (selected.length > MAX_SQUAD_SIZE) {
+      alert("Maximum squad size is 30 players.");
+      return;
+    }
+
+    savingRef.current = true;
+    setSaving(true);
+    setMessage("");
+    setIsError(false);
+
+    try {
+      const { error } = await supabase.rpc(
+        "save_matchday_setup_and_squad",
+        {
+          p_match_id: Number(matchId),
+          p_starting_team_size: teamSize,
+          p_selected: selected,
+          p_captain: captain || null,
+          p_vice_captain: viceCaptain || null,
+          p_forwards_captain: forwardsCaptain || null
+        }
+      );
+
+      if (error) {
+        throw error;
+      }
+
+      setLastSaved(currentSelection);
+      setMessage("✅ Matchday squad saved successfully.");
+
+    } catch (error) {
+      setIsError(true);
+      setMessage(
+        `Unable to save squad: ${error.message || "Unknown error"}`
+      );
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
+  }
+
+  function playerName(player) {
+    return `${player.First_name || ""} ${player.Last_name || ""}`.trim();
+  }
 
   return (
-    <div key={`${position}-${index}`}>
-      <strong>{index + 1}. {position}</strong><br />
-    
-        
-    <select
-  value={startingXV[index] || ""}
-  
-onChange={(e) => changeStartingPlayer(index, e.target.value)}
-  >
-  <option value="">Not Selected</option>
+    <div style={{ marginTop: "20px" }}>
 
-  {selected.map((playerId) => {
-    const optionPlayer = players.find(p => p.id === playerId)
+      {!canEdit && (
+        <p style={{ color: "#facc15" }}>
+          Read-only access. You cannot change this squad.
+        </p>
+      )}
 
-    return (
-      <option key={playerId} value={playerId}>
-        {optionPlayer?.First_name} {optionPlayer?.Last_name}
-      </option>
-    )
-  })}
-</select>
-  </div>
-  )
-})}
+      <div className="panel">
+        <h3>🏉 Match Setup</h3>
 
-<h3>Bench</h3>
+        <label htmlFor="starting-size">
+          <strong>Starting team size</strong>
+        </label>
 
-{bench.map((id, index) => {
-  const player = players.find(p => p.id === id)
-  return (
-    <p key={id}>
-      {16 + index}. {player?.First_name} {player?.Last_name}
-    </p>
-  )
-})}
+        <select
+          id="starting-size"
+          value={teamSize}
+          disabled={disabled}
+          onChange={e => {
+            setTeamSize(Number(e.target.value));
+            setMessage("");
+          }}
+        >
+          {TEAM_SIZES.map(size => (
+            <option key={size} value={size}>
+              {size} players
+            </option>
+          ))}
+        </select>
 
+        <p className="small">
+          Maximum matchday squad: 30 players.
+        </p>
+      </div>
 
-      {players.map((player) => {
-        const isSelected = selected.includes(player.id)
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+        gap: "12px",
+        margin: "20px 0"
+      }}>
 
-        return (
+        <div style={statStyle}>
+          <div style={{ fontSize: "24px", fontWeight: "bold" }}>
+            {selected.length}/30
+          </div>
+          <div>Selected</div>
+        </div>
+
+        <div style={statStyle}>
+          <div style={{ fontSize: "24px", fontWeight: "bold" }}>
+            {startingPlayers.length}/{teamSize}
+          </div>
+          <div>Starting Team</div>
+        </div>
+
+        <div style={statStyle}>
+          <div style={{ fontSize: "24px", fontWeight: "bold" }}>
+            {bench.length}
+          </div>
+          <div>Replacements</div>
+        </div>
+
+      </div>
+
+      <p style={{
+        color: lineupReady ? "#4ade80" : "#facc15"
+      }}>
+        {lineupReady
+          ? "✅ Starting lineup complete"
+          : `Select ${teamSize - startingPlayers.length} more players to complete the starting lineup.`}
+      </p>
+
+      {teamSize === 15 && (
+        <RugbyPitch
+          players={players}
+          selected={startingPlayers}
+        />
+      )}
+
+      <div className="panel">
+        <h3>🏉 Leadership Team</h3>
+
+        {[
+          {
+            id: "captain",
+            label: "👑 Captain",
+            value: captain,
+            setter: setCaptain
+          },
+          {
+            id: "vice-captain",
+            label: "⭐ Vice Captain",
+            value: viceCaptain,
+            setter: setViceCaptain
+          },
+          {
+            id: "forwards-captain",
+            label: "🛡️ Forwards Captain",
+            value: forwardsCaptain,
+            setter: setForwardsCaptain
+          }
+        ].map(role => (
+          <div key={role.id} style={{ marginBottom: "14px" }}>
+
+            <label htmlFor={role.id}>
+              <strong>{role.label}</strong>
+            </label>
+
+            <select
+              id={role.id}
+              disabled={disabled}
+              value={role.value}
+              onChange={e => {
+                role.setter(e.target.value);
+                setMessage("");
+              }}
+            >
+              <option value="">Not Selected</option>
+
+              {selectedPlayers.map(player => (
+                <option key={player.id} value={player.id}>
+                  {playerName(player)}
+                </option>
+              ))}
+            </select>
+
+          </div>
+        ))}
+      </div>
+
+      <div className="panel">
+        <h3>
+          {teamSize === 15 ? "Starting XV" : `Starting ${teamSize}`}
+        </h3>
+
+        <p className="small">
+          Select players below, then use these dropdowns
+          to swap their starting positions.
+        </p>
+
+        {Array.from({ length: teamSize }, (_, index) => (
           <div
-            key={player.id}
-            className="panel"
-            onClick={() => togglePlayer(player.id)}
+            key={index}
+            style={{ marginBottom: "12px" }}
+          >
+
+            <label htmlFor={`position-${index}`}>
+              <strong>
+                {index + 1}.{" "}
+                {teamSize === 15
+                  ? POSITIONS[index]
+                  : "Starting Player"}
+              </strong>
+            </label>
+
+            <select
+              id={`position-${index}`}
+              value={startingPlayers[index] || ""}
+              disabled={disabled || !startingPlayers[index]}
+              onChange={e =>
+                changeStartingPlayer(index, e.target.value)
+              }
+            >
+              <option value="" disabled>
+                Not Selected
+              </option>
+
+              {selectedPlayers.map(player => (
+                <option key={player.id} value={player.id}>
+                  {playerName(player)}
+                </option>
+              ))}
+
+            </select>
+
+          </div>
+        ))}
+      </div>
+
+      <div className="panel">
+        <h3>Replacements ({bench.length})</h3>
+
+        {bench.length === 0 && (
+          <p>No replacements selected.</p>
+        )}
+
+        {bench.map((id, index) => {
+          const player = players.find(p => p.id === id);
+
+          return (
+            <p key={id}>
+              {teamSize + index + 1}.{" "}
+              {player ? playerName(player) : "Unknown player"}
+            </p>
+          );
+        })}
+      </div>
+
+      <div className="panel">
+        <h3>Available Squad Players</h3>
+
+        <p className="small">
+          Tap a player to select or deselect them.
+          Removing a starter promotes the next available replacement.
+        </p>
+
+        {players.map(player => {
+          const isSelected = selected.includes(player.id);
+
+          return (
+            <button
+              key={player.id}
+              type="button"
+              className="panel"
+              disabled={disabled}
+              aria-pressed={isSelected}
+              onClick={() => togglePlayer(player.id)}
+              style={{
+                display: "block",
+                width: "100%",
+                textAlign: "left",
+                color: "inherit",
+                marginBottom: "10px",
+                cursor: disabled ? "default" : "pointer",
+                border: isSelected
+                  ? "2px solid #facc15"
+                  : "1px solid #375780"
+              }}
+            >
+              <strong>{playerName(player)}</strong>
+
+              <p>{player.Primary_position || "Position not set"}</p>
+
+              {isSelected && (
+                <span style={{ color: "#4ade80" }}>
+                  ✅ Selected
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="panel">
+        <h3>Save Matchday Squad</h3>
+
+        {hasUnsavedChanges && (
+          <p style={{ color: "#facc15" }}>
+            You have unsaved squad changes.
+          </p>
+        )}
+
+        <button
+          type="button"
+          onClick={saveSquad}
+          disabled={disabled}
+          style={{
+            ...goldButton,
+            opacity: disabled ? 0.5 : 1
+          }}
+        >
+          {saving ? "Saving..." : "💾 Save Matchday Squad"}
+        </button>
+
+        {message && (
+          <p
+            role="status"
             style={{
-              marginBottom: '10px',
-              cursor: 'pointer',
-              border: isSelected ? '2px solid #facc15' : undefined
+              color: isError ? "#f87171" : "#4ade80"
             }}
           >
-            <strong>
-              {player.First_name} {player.Last_name}
-            </strong>
-            <br />
-            {player.Primary_position}
-            {isSelected && <p>✅ Selected</p>}
+            {message}
+          </p>
+        )}
+
+        {!hasUnsavedChanges && !saving && (
+          <div>
+            <a href={liveUrl} style={goldButton}>
+              🏉 Open Live Matchday
+            </a>
           </div>
-        )
-      })}
-     
+        )}
+      </div>
+
     </div>
-  )
+  );
 }

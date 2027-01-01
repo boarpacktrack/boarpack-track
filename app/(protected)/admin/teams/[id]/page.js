@@ -148,7 +148,7 @@ export default function SquadDashboardPage() {
 
   return (
     <>
-      <Header />
+      <Header clubId={squad?.club_id} teamId={squad?.id} />
 
       <main
         style={{
@@ -453,8 +453,14 @@ export default function SquadDashboardPage() {
               >
                 {dashboardItems.map((item) => (
                   <article
-                    key={item.title}
-                    style={{
+  key={item.title}
+  onClick={() => {
+    if (item.title === "Players") {
+      window.location.href = `/players?club_id=${squad.club_id}&team_id=${squadId}`;
+    }
+  }}
+  style={{
+    cursor: item.title === "Players" ? "pointer" : "default",
                       background: "#111827",
                       border: "1px solid #38445a",
                       borderRadius: "14px",
@@ -600,7 +606,7 @@ export default function SquadDashboardPage() {
         )}
       </main>
 
-      <FooterNav />
+      <FooterNav clubId={squad?.club_id} teamId={squad?.id} />
     </>
   );
 }

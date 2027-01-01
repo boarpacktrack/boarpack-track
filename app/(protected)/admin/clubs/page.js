@@ -288,7 +288,7 @@ export default function ManageClubsPage() {
                 club={club}
                 updating={updatingId === club.id}
                 onToggleStatus={() => toggleClubStatus(club)}
-                onOpen={() => showComingNext("Open Club", club.Name)}
+               onOpen={() => router.push(`/admin/clubs/${club.id}`)}
                 onEdit={() => showComingNext("Edit Club", club.Name)}
                 onAddAdmin={() =>
                   showComingNext("Add Club Admin", club.Name)

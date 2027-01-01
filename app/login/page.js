@@ -11,6 +11,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -30,7 +31,33 @@ export default function LoginPage() {
       window.removeEventListener("resize", checkScreenSize);
     };
   }, []);
+async function handleForgotPassword() {
+  setErrorMessage("");
+  setSuccessMessage("");
 
+  if (!email.trim()) {
+    setErrorMessage("Please enter your email address first.");
+    return;
+  }
+
+  setLoading(true);
+
+  const { error } = await supabase.auth.resetPasswordForEmail(
+    email.trim(),
+    {
+    redirectTo: `${window.location.origin}/auth/callback`,
+    }
+  );
+
+  setLoading(false);
+
+  if (error) {
+    setErrorMessage(error.message);
+    return;
+  }
+
+  setSuccessMessage("Password reset email sent. Please check your inbox.");
+}
   async function handleLogin(event) {
     event.preventDefault();
 
@@ -306,6 +333,33 @@ export default function LoginPage() {
               >
                 {loading ? "Signing in..." : "Sign in to Boar Pack Track"}
               </button>
+              <button
+  type="button"
+  onClick={handleForgotPassword}
+  disabled={loading}
+  style={{
+    background: "transparent",
+    border: "none",
+    color: "#facc15",
+    cursor: "pointer",
+    marginTop: "12px",
+    fontSize: "14px",
+    fontWeight: "600",
+    width: "100%",
+  }}
+>
+  Forgot password?
+</button>
+
+{successMessage && (
+  <div style={{
+    color: "#4ade80",
+    marginTop: "12px",
+    textAlign: "center",
+  }}>
+    {successMessage}
+  </div>
+)}
             </form>
 
             <div style={styles.securityNotice}>

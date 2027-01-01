@@ -1,26 +1,27 @@
 import { Header, FooterNav } from "@/app/components"
-import { supabase } from "@/lib/supabase"
+import { createSupabaseServer } from "@/lib/supabaseServer";
+import { redirect } from "next/navigation";
 import SkillsDashboard from "@/app/components/SkillsDashboard"
 import ReviewProgressGraph from "@/app/components/ReviewProgressGraph"
 import PlayerAnalyticsDashboard from "@/app/components/PlayerAnalyticsDashboard"
-async function getPlayer(pt) {
+async function getPlayer(supabase, pt) {
   if (!supabase) return null;
 
   const { data, error } = await supabase
     .from("Players")
     .select("*")
     .eq("Pt_number", pt)
-    .single();
+    .maybeSingle();
 
   if (error) {
-    console.error("Player loading error:", error);
+    console.error("Player loading error:", error.message);
     return null;
   }
 
   return data;
 }
 
-async function getAchievements(playerId) {
+async function getAchievements(supabase, playerId) {
   if (!supabase || !playerId) return [];
 
   const { data, error } = await supabase
@@ -48,28 +49,70 @@ function formatAchievementDate(dateValue) {
 }
 
 export default async function PlayerProfile({ params }) {
+  const supabase = await createSupabaseServer();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    redirect("/login");
+  }
+
   const { pt } = await params;
-  const player = await getPlayer(pt);
-const { data: developmentPlans } = await supabase
-  .from("player_development_plans")
-  .select("*")
-  .eq("player_id", player?.id)
-  .order("created_at", { ascending: false });
-  const plans = developmentPlans || [];
-  const developmentPlan = plans[0];
-  const { data: developmentHistory } = await supabase
-  .from("player_development_history")
-  .select("*")
-  .eq("player_id", player?.id)
-  .order("created_at", { ascending: false });
-  const history = developmentHistory || [];
+  const player = await getPlayer(supabase, pt);
+
+let clubId = "";
+let teamId = player?.team_id ?? "";
+
+if (teamId) {
+  const { data: squad } = await supabase
+    .from("teams")
+    .select("id, club_id")
+    .eq("id", teamId)
+    .single();
+
+  clubId = squad?.club_id ?? "";
+}
+
+const squadQuery =
+  clubId && teamId
+    ? `?club_id=${encodeURIComponent(clubId)}&team_id=${encodeURIComponent(teamId)}`
+    : "";
+
+const playersLink = squadQuery
+  ? `/players${squadQuery}`
+  : "/dashboard";
+
+const { data: developmentPlans } = player
+  ? await supabase
+      .from("player_development_plans")
+      .select("*")
+      .eq("player_id", player.id)
+      .order("created_at", { ascending: false })
+  : { data: [] };
+
+const plans = developmentPlans || [];
+const developmentPlan = plans[0];
+
+const { data: developmentHistory } = player
+  ? await supabase
+      .from("player_development_history")
+      .select("*")
+      .eq("player_id", player.id)
+      .order("created_at", { ascending: false })
+  : { data: [] };
+
+const history = developmentHistory || [];
+
   if (!player) {
     return (
       <main className="app">
-        <Header active="Players" />
+        <Header active="Players" clubId={clubId} teamId={teamId} />
 
         <a
-          href="/players"
+          href={playersLink}
           style={{
             display: "inline-block",
             margin: "14px 0",
@@ -88,12 +131,12 @@ const { data: developmentPlans } = await supabase
           </p>
         </section>
 
-        <FooterNav />
+       <FooterNav clubId={clubId} teamId={teamId} />
       </main>
     );
   }
 
-  const achievements = await getAchievements(player.id);
+  const achievements = await getAchievements(supabase, player.id);
 const { data: coachReviews } = await supabase
   .from("player_coach_reviews")
   .select("*")
@@ -176,10 +219,10 @@ const latestAchievement = achievements[0] || null;
 
   return (
     <main className="app">
-      <Header active="Players" />
+     <Header active="Players" clubId={clubId} teamId={teamId} />
 
       <a
-        href="/players"
+        href={playersLink}
         style={{
           display: "inline-block",
           margin: "14px 0",
@@ -1085,7 +1128,7 @@ const latestAchievement = achievements[0] || null;
   <p>No coach reviews yet.</p>
 )}
           </section>
-      <FooterNav />
+      <FooterNav clubId={clubId} teamId={teamId} />
     </main>
   );
 }

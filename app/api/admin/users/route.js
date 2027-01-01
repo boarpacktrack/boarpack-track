@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createSupabaseServer } from "@/lib/supabaseServer";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 const allowedRoles = [
@@ -10,29 +10,19 @@ const allowedRoles = [
   "safeguarding_officer",
   "head_coach",
   "assistant_coach",
+  "team_manager",
   "parent",
 ];
 
 const clubAdminRoles = ["club_admin", "chairman"];
-const coachRoles = ["head_coach", "assistant_coach"];
 
-function getAuthenticatedClient(accessToken) {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    {
-      global: {
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-        },
-      },
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    }
-  );
-}
+const coachRoles = [
+  "head_coach",
+  "assistant_coach",
+  "team_manager"
+];
+
+
 
 export async function POST(request) {
   let createdAuthUserId = null;
@@ -40,24 +30,7 @@ export async function POST(request) {
   let assignmentCreated = false;
 
   try {
-    const authorizationHeader = request.headers.get("authorization");
-
-    if (
-      !authorizationHeader ||
-      !authorizationHeader.startsWith("Bearer ")
-    ) {
-      return NextResponse.json(
-        { error: "You must be logged in to create users." },
-        { status: 401 }
-      );
-    }
-
-    const accessToken = authorizationHeader
-      .replace("Bearer ", "")
-      .trim();
-
-    const authenticatedClient =
-      getAuthenticatedClient(accessToken);
+    const authenticatedClient = await createSupabaseServer();
 
     const {
       data: { user: currentUser },
@@ -90,7 +63,7 @@ export async function POST(request) {
       );
     }
 
-    if (currentProfile.is_active === false) {
+    if (currentProfile.is_active !== true) {
       return NextResponse.json(
         { error: "Your account is inactive." },
         { status: 403 }
@@ -111,24 +84,81 @@ export async function POST(request) {
       );
     }
 
-    const body = await request.json();
+    let body;
 
-    const fullName = String(body.full_name || "").trim();
-    const email = String(body.email || "")
-      .trim()
-      .toLowerCase();
-    const phone = String(body.phone || "").trim();
-    const role = String(body.role || "").trim();
+try {
+  body = await request.json();
+} catch {
+  return NextResponse.json(
+    { error: "Invalid JSON request." },
+    { status: 400 }
+  );
+}
 
-    const requestedClubId =
-      body.club_id === null || body.club_id === ""
-        ? null
-        : Number(body.club_id);
+if (!body || typeof body !== "object" || Array.isArray(body)) {
+  return NextResponse.json(
+    { error: "The request body must be a valid object." },
+    { status: 400 }
+  );
+}
 
-    const requestedSquadId =
-      body.squad_id === null || body.squad_id === ""
-        ? null
-        : Number(body.squad_id);
+    for (const field of ["full_name", "email", "phone", "role"]) {
+  if (body[field] != null && typeof body[field] !== "string") {
+    return NextResponse.json(
+      { error: `Invalid value for ${field}.` },
+      { status: 400 }
+    );
+  }
+}
+
+const fullName = (body.full_name || "").trim();
+const email = (body.email || "").trim().toLowerCase();
+const phone = (body.phone || "").trim();
+const role = (body.role || "").trim();
+
+if (
+  fullName.length > 150 ||
+  email.length > 254 ||
+  phone.length > 30 ||
+  role.length > 50
+) {
+  return NextResponse.json(
+    { error: "One or more fields exceed the maximum allowed length." },
+    { status: 400 }
+  );
+}
+
+const parseId = (value) => {
+  if (value == null || value === "") return null;
+
+  if (
+    typeof value !== "number" &&
+    (typeof value !== "string" || !/^\d+$/.test(value))
+  ) {
+    return NaN;
+  }
+
+  const id = Number(value);
+
+  return Number.isSafeInteger(id) && id > 0 ? id : NaN;
+};
+
+const requestedClubId = parseId(body.club_id);
+const requestedSquadId = parseId(body.squad_id);
+
+if (Number.isNaN(requestedClubId)) {
+  return NextResponse.json(
+    { error: "Invalid club ID." },
+    { status: 400 }
+  );
+}
+
+if (Number.isNaN(requestedSquadId)) {
+  return NextResponse.json(
+    { error: "Invalid squad ID." },
+    { status: 400 }
+  );
+}
 
     if (!fullName) {
       return NextResponse.json(
@@ -137,7 +167,7 @@ export async function POST(request) {
       );
     }
 
-    if (!email || !email.includes("@")) {
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
         { error: "A valid email address is required." },
         { status: 400 }
@@ -151,33 +181,61 @@ export async function POST(request) {
       );
     }
 
-    if (!isSuperAdmin && role === "super_admin") {
-      return NextResponse.json(
-        {
-          error:
-            "Only a Super Admin can create another Super Admin.",
-        },
-        { status: 403 }
-      );
-    }
+  if (
+  !isSuperAdmin &&
+  ["super_admin", "club_admin", "chairman"].includes(role)
+) {
+  return NextResponse.json(
+    {
+      error:
+        "Only a Super Admin can create senior administrator accounts.",
+    },
+    { status: 403 }
+  );
+}
 
     let clubId = requestedClubId;
     let squadId = requestedSquadId;
 
-    if (isClubAdmin) {
-      clubId = currentProfile.club_id;
+   if (isClubAdmin) {
+  clubId = currentProfile.club_id;
 
-      if (!clubId) {
-        return NextResponse.json(
-          {
-            error:
-              "Your account is not assigned to a club.",
-          },
-          { status: 403 }
-        );
-      }
-    }
+  if (!clubId) {
+    return NextResponse.json(
+      { error: "Your account is not assigned to a club." },
+      { status: 403 }
+    );
+  }
 
+  const { data: assignment, error: assignmentError } =
+    await supabaseAdmin
+      .from("user_assignments")
+      .select("id")
+      .eq("user_id", currentUser.id)
+      .eq("club_id", clubId)
+      .eq("role", currentProfile.role)
+      .is("squad_id", null)
+      .limit(1)
+      .maybeSingle();
+
+  if (assignmentError || !assignment) {
+    return NextResponse.json(
+      { error: "Your club administrator assignment could not be verified." },
+      { status: 403 }
+    );
+  }
+
+  if (
+    body.club_id != null &&
+    body.club_id !== "" &&
+    requestedClubId !== Number(clubId)
+  ) {
+    return NextResponse.json(
+      { error: "You cannot create users for another club." },
+      { status: 403 }
+    );
+  }
+}
     if (role === "super_admin") {
       clubId = null;
       squadId = null;
@@ -218,7 +276,7 @@ export async function POST(request) {
         );
       }
 
-      if (club.is_active === false) {
+      if (club.is_active !== true) {
         return NextResponse.json(
           { error: "The selected club is not active." },
           { status: 400 }
@@ -243,11 +301,10 @@ export async function POST(request) {
         );
       }
 
-      if (
-        squad.club_id !== undefined &&
-        squad.club_id !== null &&
-        Number(squad.club_id) !== Number(clubId)
-      ) {
+    if (
+  squad.club_id == null ||
+  Number(squad.club_id) !== Number(clubId)
+) {
         return NextResponse.json(
           {
             error:
@@ -258,45 +315,48 @@ export async function POST(request) {
       }
     }
 
-    const {
-      data: existingUsersData,
-      error: existingUsersError,
-    } = await supabaseAdmin.auth.admin.listUsers({
-      page: 1,
-      perPage: 1000,
+    let page = 1;
+const perPage = 100;
+let existingUser = null;
+
+while (true) {
+  const { data, error } =
+    await supabaseAdmin.auth.admin.listUsers({
+      page,
+      perPage,
     });
 
-    if (existingUsersError) {
-      console.error(
-        "Existing user lookup error:",
-        existingUsersError
-      );
+  if (error || !Array.isArray(data?.users)) {
+    console.error("Existing user lookup error:", error);
 
-      return NextResponse.json(
-        {
-          error:
-            "Existing accounts could not be checked. Please try again.",
-        },
-        { status: 500 }
-      );
-    }
-
-    const existingUser = (
-      existingUsersData?.users || []
-    ).find(
-      (user) =>
-        String(user.email || "").toLowerCase() === email
+    return NextResponse.json(
+      {
+        error: "Existing accounts could not be checked. Please try again.",
+      },
+      { status: 500 }
     );
+  }
 
-    if (existingUser) {
-      return NextResponse.json(
-        {
-          error:
-            "A user with this email address already exists.",
-        },
-        { status: 409 }
-      );
-    }
+  existingUser = data.users.find(
+    (user) =>
+      String(user.email || "").toLowerCase() === email
+  );
+
+  if (existingUser) break;
+
+  if (data.users.length < perPage) break;
+
+  page++;
+}
+
+if (existingUser) {
+  return NextResponse.json(
+    {
+      error: "A user with this email address already exists.",
+    },
+    { status: 409 }
+  );
+}
 
     const siteUrl =
       process.env.NEXT_PUBLIC_SITE_URL ||
@@ -306,7 +366,7 @@ export async function POST(request) {
       await supabaseAdmin.auth.admin.inviteUserByEmail(
         email,
         {
-          redirectTo: `${siteUrl}/auth/set-password`,
+         redirectTo: `${siteUrl}/auth/callback`,
           data: {
             full_name: fullName,
             role,
@@ -319,13 +379,11 @@ export async function POST(request) {
       console.error("Supabase invite error:", inviteError);
 
       return NextResponse.json(
-        {
-          error:
-            inviteError?.message ||
-            "The user invitation could not be created.",
-        },
-        { status: 400 }
-      );
+  {
+    error: "The user invitation could not be created. Please try again.",
+  },
+  { status: 400 }
+);
     }
 
     createdAuthUserId = inviteData.user.id;
@@ -338,7 +396,7 @@ export async function POST(request) {
         full_name: fullName,
         role,
         club_id: clubId,
-        is_active: true,
+        is_active: false,
         phone: phone || null,
         created_by: currentUser.id,
         updated_at: new Date().toISOString(),
@@ -379,6 +437,26 @@ export async function POST(request) {
 
     assignmentCreated = true;
 
+const { data: activatedProfile, error: activationError } =
+  await supabaseAdmin
+    .from("user_profiles")
+    .update({
+      is_active: true,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", createdAuthUserId)
+    .select("id")
+    .single();
+
+if (activationError || !activatedProfile) {
+  console.error(
+    "User activation error:",
+    activationError
+  );
+
+  throw new Error("The user account could not be activated.");
+}
+
     return NextResponse.json(
       {
         success: true,
@@ -398,42 +476,22 @@ export async function POST(request) {
   } catch (error) {
     console.error("Create user route error:", error);
 
-    if (createdAuthUserId) {
-      if (assignmentCreated) {
-        await supabaseAdmin
-          .from("user_assignments")
-          .delete()
-          .eq("user_id", createdAuthUserId);
-      }
-
-      if (profileCreated) {
-        await supabaseAdmin
-          .from("user_profiles")
-          .delete()
-          .eq("id", createdAuthUserId);
-      }
-
-      const { error: cleanupError } =
-        await supabaseAdmin.auth.admin.deleteUser(
-          createdAuthUserId
-        );
-
-      if (cleanupError) {
-        console.error(
-          "Failed to clean up Auth user:",
-          cleanupError
-        );
-      }
+   if (createdAuthUserId) {
+  console.error(
+    "User provisioning failed. Manual administrator review required.",
+    {
+      userId: createdAuthUserId,
+      profileCreated,
+      assignmentCreated,
     }
+  );
+}
 
     return NextResponse.json(
-      {
-        error:
-          error instanceof Error
-            ? error.message
-            : "An unexpected error occurred while creating the user.",
-      },
-      { status: 500 }
-    );
+  {
+    error: "An unexpected error occurred while creating the user. Please try again.",
+  },
+  { status: 500 }
+);
   }
 }

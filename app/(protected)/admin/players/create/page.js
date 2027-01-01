@@ -84,6 +84,20 @@ const [teams, setTeams] = useState([]);
 }
 useEffect(() => {
   loadClubs();
+
+  const params = new URLSearchParams(window.location.search);
+  const clubId = params.get("club_id");
+  const teamId = params.get("team_id");
+
+  if (clubId) {
+    setForm((current) => ({
+      ...current,
+      club_id: clubId,
+      team_id: teamId || "",
+    }));
+
+    loadTeams(clubId);
+  }
 }, []);
 
 async function loadClubs() {
@@ -137,31 +151,35 @@ async function loadTeams(clubId) {
       setErrorMessage("Please choose a primary position.");
       return;
     }
-
+if (!form.club_id || !form.team_id) {
+  setErrorMessage("Please select a club and team.");
+  return;
+}
     setSaving(true);
 
-    const playerRecord = {
-      
-      Name: form.Name.trim(),
-      Primary_Position: form.Primary_Position,
-      Secondary_Position: form.Secondary_Position || null,
-      Join_Date: form.Join_Date || null,
-      Caps: Number(form.Caps) || 0,
-      Strengths: form.Strengths.trim() || null,
-      Development_Areas: form.Development_Areas.trim() || null,
-      
-      captain: form.captain,
-      Speed: Number(form.Speed) || 0,
-      Handling: Number(form.Handling) || 0,
-      Passing: Number(form.Passing) || 0,
-      Tackling: Number(form.Tackling) || 0,
-      Game_IQ: Number(form.Game_IQ) || 0,
-      Fitness: Number(form.Fitness) || 0,
-      Leadership: Number(form.Leadership) || 0,
-      Defence: Number(form.Defence) || 0,
-      Kicking: Number(form.Kicking) || 0,
-      Potential: Number(form.Potential) || 0,
-    };
+   const playerRecord = {
+    team_id: Number(form.team_id),
+  First_name: form.Name.trim().split(/\s+/)[0],
+  Last_name: form.Name.trim().split(/\s+/).slice(1).join(" "),
+  Primary_position: form.Primary_Position,
+  Secondary_position: form.Secondary_Position || null,
+  Joined_date: form.Join_Date || null,
+  Caps: Number(form.Caps) || 0,
+  Strengths: form.Strengths.trim() || null,
+ Development: form.Development_Areas.trim() || null,
+Coach_notes: form.Coach_Notes.trim() || null,
+  Captain: form.captain,
+  Speed: Number(form.Speed) || 0,
+  Handling: Number(form.Handling) || 0,
+  Passing: Number(form.Passing) || 0,
+  Tackling: Number(form.Tackling) || 0,
+  Game_IQ: Number(form.Game_IQ) || 0,
+  Fitness: Number(form.Fitness) || 0,
+  Leadership: Number(form.Leadership) || 0,
+  Defence: Number(form.Defence) || 0,
+  Kicking: Number(form.Kicking) || 0,
+  Potential: Number(form.Potential) || 0,
+};
 
     const { error } = await supabase.from("Players").insert(playerRecord);
 
@@ -172,7 +190,7 @@ async function loadTeams(clubId) {
       return;
     }
 
-    router.push("/players");
+    router.push(`/players?club_id=${form.club_id}&team_id=${form.team_id}`);
     router.refresh();
   }
 

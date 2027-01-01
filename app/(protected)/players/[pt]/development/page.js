@@ -1,8 +1,9 @@
-import { supabase } from "@/lib/supabase";
+import { createSupabaseServer } from "@/lib/supabaseServer";
+import { redirect } from "next/navigation";
 import DevelopmentHistory from "@/app/components/DevelopmentHistory";
 import PrintableIPDP from "@/app/components/PrintableIPDP";
 import PrintReportButton from "@/app/components/PrintReportButton";
-async function getPlayer(pt) {
+async function getPlayer(supabase, pt) {
   const { data, error } = await supabase
     .from("Players")
     .select("*")
@@ -17,7 +18,7 @@ async function getPlayer(pt) {
   return data;
 }
 
-async function getDevelopmentPlans(playerId) {
+async function getDevelopmentPlans(supabase, playerId) {
   const { data, error } = await supabase
     .from("player_development_plans")
     .select("*")
@@ -31,7 +32,7 @@ async function getDevelopmentPlans(playerId) {
 
   return data || [];
 }
-async function getAchievements(playerId) {
+async function getAchievements(supabase, playerId) {
   if (!supabase || !playerId) return [];
 
   const { data, error } = await supabase
@@ -47,7 +48,7 @@ async function getAchievements(playerId) {
 
   return data || [];
 }
-async function getDevelopmentHistory(playerId) {
+async function getDevelopmentHistory(supabase, playerId) {
   const { data, error } = await supabase
    .from("player_coach_reviews")
     .select("*")
@@ -59,7 +60,7 @@ async function getDevelopmentHistory(playerId) {
     return [];
   }
 
-  console.log("History data:", data);
+ 
 return data || [];
 }
 function formatDate(dateValue) {
@@ -146,9 +147,20 @@ function getCategoryIcon(category) {
 }
 
 export default async function PlayerDevelopmentPlan({ params }) {
+  const supabase = await createSupabaseServer();
+
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    redirect("/login");
+  }
+
   const { pt } = await params;
 
-  const player = await getPlayer(pt);
+  const player = await getPlayer(supabase, pt);
 
   if (!player) {
     return (
@@ -164,7 +176,7 @@ export default async function PlayerDevelopmentPlan({ params }) {
     );
   }
 
- const plans = await getDevelopmentPlans(player.id);
+const plans = await getDevelopmentPlans(supabase, player.id);
 
 const latestIPDP = plans.find(
   (plan) =>
@@ -172,7 +184,7 @@ const latestIPDP = plans.find(
     Array.isArray(plan.development_priorities) &&
     plan.development_priorities.length > 0
 );
-const history = await getDevelopmentHistory(player.id);
+const history = await getDevelopmentHistory(supabase, player.id);
 const latestReview = history.reduceRight((combined, review) => {
   const recordedValues = Object.fromEntries(
     Object.entries(review).filter(
@@ -188,7 +200,7 @@ const latestReview = history.reduceRight((combined, review) => {
     ...recordedValues,
   };
 }, {});
-const achievements = await getAchievements(player.id);
+const achievements = await getAchievements(supabase, player.id);
   const activeCount = plans.filter(
     (plan) => plan.status?.toLowerCase() === "active"
   ).length;
