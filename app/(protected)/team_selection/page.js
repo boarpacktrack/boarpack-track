@@ -72,6 +72,7 @@ export default async function TeamSelectionPage({ searchParams }) {
           .from("Players")
           .select("id, First_name, Last_name, Primary_position")
           .eq("team_id", teamId)
+.eq("Active", true)
           .order("Last_name", { ascending: true });
 
         if (error) {

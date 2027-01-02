@@ -46,6 +46,10 @@ const positions = [
   "Full Back",
   "Utility Forward",
   "Utility Back",
+  "Prop",
+"Back Row",
+"Wing",
+"Centre",
 ];
 
 const ratingFields = [
@@ -159,6 +163,7 @@ if (!form.club_id || !form.team_id) {
 
    const playerRecord = {
     team_id: Number(form.team_id),
+Active: true,
   First_name: form.Name.trim().split(/\s+/)[0],
   Last_name: form.Name.trim().split(/\s+/).slice(1).join(" "),
   Primary_position: form.Primary_Position,

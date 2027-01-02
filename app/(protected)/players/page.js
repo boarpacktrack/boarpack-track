@@ -50,6 +50,7 @@ export default async function PlayersPage({ searchParams }) {
         .from("Players")
         .select("*")
         .eq("team_id", teamId)
+.eq("Active", true)
         .order("Pt_number");
 
       players = data || [];

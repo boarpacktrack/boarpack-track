@@ -58,7 +58,8 @@ export default function SquadDashboardPage() {
      supabase
   .from("Players")
   .select("*")
-  .eq("team_id", squadId),
+  .eq("team_id", squadId)
+.eq("Active", true),
     ]);
 
     if (clubResult.error) {
