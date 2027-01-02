@@ -18,7 +18,7 @@ import {
   WelfareReport
 } from "./InjuryWelfare"
 import MatchReport, { MatchdayStyles } from "./MatchReport"
-
+import MatchClock from "./MatchClock";
 // Keep disabled until the initial interface checks pass.
 const ENABLE_WRITES = true
 const ENABLE_COMPLETION = true
@@ -195,7 +195,11 @@ opposition_badge_path,
           status, starting_team_size, Matchday_squad,
           Salem_live_score, Opposition_live_score,
           Salem_score, Opponent_score,
-          Match_events, undo_floor_revision
+          Match_events, undo_floor_revision,
+clock_half_minutes, clock_period,
+clock_state, clock_elapsed_ms,
+clock_period_start_ms, clock_running_since,
+clock_version
         `)
         .eq("id", matchId)
 
@@ -569,6 +573,19 @@ setClubLogoUrl(clubResult.data?.logo_url || null)
   }
 
   function eventDescription(event) {
+  const description = describeEventWithoutClock(event);
+
+  if (event.clock_elapsed_ms == null) return description;
+
+  const seconds = Math.floor(Number(event.clock_elapsed_ms) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const time = `${String(minutes).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  const half = event.clock_period === 2 ? "2H" : "1H";
+
+  return `${half} · ${time} · ${description}`;
+}
+
+function describeEventWithoutClock(event) {
     if (event.type === "substitution") {
       return [
         event.playerOut ? `Off: ${nameFromId(event.playerOut)}` : "",
@@ -604,7 +621,17 @@ setClubLogoUrl(clubResult.data?.logo_url || null)
           <div className="panel wide">
             <h2>Live Matchday</h2>
             <p>{teamName} · {match.Match_date?.split("-").reverse().join("/")}</p>
-
+<MatchClock
+  match={match}
+  writable={writable}
+  onAction={(action, minutes) =>
+    mutate("set_match_clock", {
+      p_action: action,
+      p_expected_version: match.clock_version,
+      p_half_minutes: minutes ?? null
+    })
+  }
+/>
             {!ENABLE_WRITES && (
               <p style={{ color: "#facc15" }}>
                 Read-only development mode
